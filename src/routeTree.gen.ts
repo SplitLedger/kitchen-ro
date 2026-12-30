@@ -23,6 +23,7 @@ import { Route as IngredientsIngredientIdRouteImport } from "./routes/ingredient
 import { Route as IngredientsNewRouteImport } from "./routes/ingredients/new"
 import { Route as OrdersIndexRouteImport } from "./routes/orders/index"
 import { Route as OrdersOrderIdRouteImport } from "./routes/orders/$orderId"
+import { Route as OrdersSummaryRouteImport } from "./routes/orders/summary"
 import { Route as CatalogRecipeIdIndexRouteImport } from "./routes/catalog/$recipeId/index"
 import { Route as CatalogRecipeIdEditRouteImport } from "./routes/catalog/$recipeId/edit"
 import { Route as CatalogKitsKitIdRouteImport } from "./routes/catalog/kits/$kitId"
@@ -98,6 +99,11 @@ const OrdersOrderIdRoute = OrdersOrderIdRouteImport.update({
   path: "/$orderId",
   getParentRoute: () => OrdersRouteRoute,
 } as any)
+const OrdersSummaryRoute = OrdersSummaryRouteImport.update({
+  id: "/summary",
+  path: "/summary",
+  getParentRoute: () => OrdersRouteRoute,
+} as any)
 const CatalogRecipeIdIndexRoute = CatalogRecipeIdIndexRouteImport.update({
   id: "/",
   path: "/",
@@ -131,6 +137,7 @@ export interface FileRoutesByFullPath {
   "/ingredients/$ingredientId": typeof IngredientsIngredientIdRoute
   "/ingredients/new": typeof IngredientsNewRoute
   "/orders/$orderId": typeof OrdersOrderIdRoute
+  "/orders/summary": typeof OrdersSummaryRoute
   "/catalog/": typeof CatalogIndexRoute
   "/ingredients/": typeof IngredientsIndexRoute
   "/orders/": typeof OrdersIndexRoute
@@ -147,6 +154,7 @@ export interface FileRoutesByTo {
   "/ingredients/$ingredientId": typeof IngredientsIngredientIdRoute
   "/ingredients/new": typeof IngredientsNewRoute
   "/orders/$orderId": typeof OrdersOrderIdRoute
+  "/orders/summary": typeof OrdersSummaryRoute
   "/catalog": typeof CatalogIndexRoute
   "/ingredients": typeof IngredientsIndexRoute
   "/orders": typeof OrdersIndexRoute
@@ -168,6 +176,7 @@ export interface FileRoutesById {
   "/ingredients/$ingredientId": typeof IngredientsIngredientIdRoute
   "/ingredients/new": typeof IngredientsNewRoute
   "/orders/$orderId": typeof OrdersOrderIdRoute
+  "/orders/summary": typeof OrdersSummaryRoute
   "/catalog/": typeof CatalogIndexRoute
   "/ingredients/": typeof IngredientsIndexRoute
   "/orders/": typeof OrdersIndexRoute
@@ -190,6 +199,7 @@ export interface FileRouteTypes {
     | "/ingredients/$ingredientId"
     | "/ingredients/new"
     | "/orders/$orderId"
+    | "/orders/summary"
     | "/catalog/"
     | "/ingredients/"
     | "/orders/"
@@ -206,6 +216,7 @@ export interface FileRouteTypes {
     | "/ingredients/$ingredientId"
     | "/ingredients/new"
     | "/orders/$orderId"
+    | "/orders/summary"
     | "/catalog"
     | "/ingredients"
     | "/orders"
@@ -226,6 +237,7 @@ export interface FileRouteTypes {
     | "/ingredients/$ingredientId"
     | "/ingredients/new"
     | "/orders/$orderId"
+    | "/orders/summary"
     | "/catalog/"
     | "/ingredients/"
     | "/orders/"
@@ -344,6 +356,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof OrdersOrderIdRouteImport
       parentRoute: typeof OrdersRouteRoute
     }
+    "/orders/summary": {
+      id: "/orders/summary"
+      path: "/summary"
+      fullPath: "/orders/summary"
+      preLoaderRoute: typeof OrdersSummaryRouteImport
+      parentRoute: typeof OrdersRouteRoute
+    }
     "/catalog/$recipeId/": {
       id: "/catalog/$recipeId/"
       path: "/"
@@ -425,11 +444,13 @@ const IngredientsRouteRouteWithChildren =
 
 interface OrdersRouteRouteChildren {
   OrdersOrderIdRoute: typeof OrdersOrderIdRoute
+  OrdersSummaryRoute: typeof OrdersSummaryRoute
   OrdersIndexRoute: typeof OrdersIndexRoute
 }
 
 const OrdersRouteRouteChildren: OrdersRouteRouteChildren = {
   OrdersOrderIdRoute: OrdersOrderIdRoute,
+  OrdersSummaryRoute: OrdersSummaryRoute,
   OrdersIndexRoute: OrdersIndexRoute,
 }
 

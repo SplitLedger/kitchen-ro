@@ -25,6 +25,7 @@ import {
   listOrderSummaries,
   markOrderDone,
   reopenOrder,
+  summarizeOpenOrders,
   setOrderLineKit,
   setOrderLineQuantity,
   setOrderLineSale,
@@ -716,6 +717,218 @@ test("migration 0006 keeps existing orders and backfills a confirmed line kit", 
     "SELECT id FROM order_lines WHERE name = 'Next'",
   );
   expect(next?.id).toBe(3);
+});
+
+test("drafts contribute live quantities to the combined list", async () => {
+  const db = await openSeededDatabase();
+  const settings = await readSettings(db);
+  const fantastic = (await listCookingKits(db)).find((kit) => kit.seedKey === "fantastic");
+  if (!fantastic) {
+    throw new Error("Missing the Fantastic Cooking Kit.");
+  }
+  const herbId = await createIngredient(db, { name: "Summary Herb", referencePrice: 4 });
+  const recipeId = await createRecipe(db, {
+    name: "Summary Salad",
+    stat: "str",
+    level: 1,
+    weight: 1,
+    hpRegen: 0,
+    spRegen: 0,
+    statBonus: 0,
+    cookbookLabel: "Notes",
+    items: [{ ingredientId: herbId, quantity: 2 }],
+  });
+  await stock(db, { ingredientId: herbId, unitPrice: 4, quantity: 20 });
+  await stock(db, { kitId: fantastic.id, unitPrice: 5, quantity: 20 });
+
+  const orderId = await createDraftOrder(db, settings);
+  await updateOrderKit(db, orderId, fantastic.id);
+  await addOrderRecipe(db, orderId, recipeId);
+  await addOrderRecipe(db, orderId, recipeId);
+
+  const first = await summarizeOpenOrders(db);
+  expect(first.orders.map((order) => order.id)).toEqual([orderId]);
+  expect(first.materials.find((material) => material.ingredientId === herbId)).toMatchObject({
+    quantity: 4,
+    onHand: 20,
+    reserved: 0,
+    shortfall: 0,
+  });
+  expect(first.materials.find((material) => material.kitId === fantastic.id)).toMatchObject({
+    quantity: 2,
+    onHand: 20,
+    reserved: 0,
+    shortfall: 0,
+  });
+
+  const [storedItem] = await db
+    .select()
+    .from(recipeItems)
+    .where(eq(recipeItems.recipeId, recipeId));
+  if (!storedItem) {
+    throw new Error("Missing a stored recipe item.");
+  }
+  await db.update(recipeItems).set({ quantity: 3 }).where(eq(recipeItems.id, storedItem.id));
+
+  const live = await summarizeOpenOrders(db);
+  expect(live.materials.find((material) => material.ingredientId === herbId)?.quantity).toBe(6);
+});
+
+test("confirming moves draft quantities from remaining stock into reserved", async () => {
+  const db = await openSeededDatabase();
+  const settings = await readSettings(db);
+  const fantastic = (await listCookingKits(db)).find((kit) => kit.seedKey === "fantastic");
+  if (!fantastic) {
+    throw new Error("Missing the Fantastic Cooking Kit.");
+  }
+  const herbId = await createIngredient(db, { name: "Reserved Herb", referencePrice: 4 });
+  const recipeId = await createRecipe(db, {
+    name: "Reserved Salad",
+    stat: "str",
+    level: 1,
+    weight: 1,
+    hpRegen: 0,
+    spRegen: 0,
+    statBonus: 0,
+    cookbookLabel: "Notes",
+    items: [{ ingredientId: herbId, quantity: 2 }],
+  });
+  await stock(db, { ingredientId: herbId, unitPrice: 4, quantity: 10 });
+  await stock(db, { kitId: fantastic.id, unitPrice: 5, quantity: 10 });
+
+  const orderId = await createDraftOrder(db, settings);
+  await updateOrderKit(db, orderId, fantastic.id);
+  await addOrderRecipe(db, orderId, recipeId);
+  await addOrderRecipe(db, orderId, recipeId);
+
+  const drafted = await summarizeOpenOrders(db);
+  expect(drafted.materials.find((material) => material.ingredientId === herbId)).toMatchObject({
+    quantity: 4,
+    onHand: 10,
+    reserved: 0,
+    shortfall: 0,
+  });
+
+  await confirmOrder(db, orderId);
+  const confirmed = await summarizeOpenOrders(db);
+  expect(confirmed.orders).toEqual([{ id: orderId, customerName: "", status: "confirmed" }]);
+  expect(confirmed.materials.find((material) => material.ingredientId === herbId)).toMatchObject({
+    quantity: 4,
+    onHand: 6,
+    reserved: 4,
+    shortfall: 0,
+  });
+  expect(confirmed.materials.find((material) => material.kitId === fantastic.id)).toMatchObject({
+    quantity: 2,
+    onHand: 8,
+    reserved: 2,
+    shortfall: 0,
+  });
+});
+
+test("done and cancelled orders are omitted from the combined list", async () => {
+  const db = await openSeededDatabase();
+  const settings = await readSettings(db);
+  const fantastic = (await listCookingKits(db)).find((kit) => kit.seedKey === "fantastic");
+  if (!fantastic) {
+    throw new Error("Missing the Fantastic Cooking Kit.");
+  }
+  const herbId = await createIngredient(db, { name: "Closed Herb", referencePrice: 4 });
+  const recipeId = await createRecipe(db, {
+    name: "Closed Salad",
+    stat: "str",
+    level: 1,
+    weight: 1,
+    hpRegen: 0,
+    spRegen: 0,
+    statBonus: 0,
+    cookbookLabel: "Notes",
+    items: [{ ingredientId: herbId, quantity: 2 }],
+  });
+  await stock(db, { ingredientId: herbId, unitPrice: 4, quantity: 20 });
+  await stock(db, { kitId: fantastic.id, unitPrice: 5, quantity: 20 });
+
+  const doneId = await createDraftOrder(db, settings);
+  await updateOrderKit(db, doneId, fantastic.id);
+  await addOrderRecipe(db, doneId, recipeId);
+  await confirmOrder(db, doneId);
+  await markOrderDone(db, doneId);
+
+  const cancelledId = await createDraftOrder(db, settings);
+  await updateOrderKit(db, cancelledId, fantastic.id);
+  await addOrderRecipe(db, cancelledId, recipeId);
+  await confirmOrder(db, cancelledId);
+  await cancelOrder(db, cancelledId);
+
+  const openId = await createDraftOrder(db, settings);
+  await updateOrderKit(db, openId, fantastic.id);
+  await addOrderRecipe(db, openId, recipeId);
+
+  const summary = await summarizeOpenOrders(db);
+  expect(summary.orders.map((order) => order.id)).toEqual([openId]);
+  expect(summary.materials.find((material) => material.ingredientId === herbId)).toMatchObject({
+    quantity: 2,
+    onHand: 18,
+    reserved: 0,
+    shortfall: 0,
+  });
+});
+
+test("two drafts can show a combined shortfall that neither order shows alone", async () => {
+  const db = await openSeededDatabase();
+  const settings = await readSettings(db);
+  const fantastic = (await listCookingKits(db)).find((kit) => kit.seedKey === "fantastic");
+  if (!fantastic) {
+    throw new Error("Missing the Fantastic Cooking Kit.");
+  }
+  const herbId = await createIngredient(db, { name: "Shared Herb", referencePrice: 4 });
+  const recipeId = await createRecipe(db, {
+    name: "Shared Salad",
+    stat: "str",
+    level: 1,
+    weight: 1,
+    hpRegen: 0,
+    spRegen: 0,
+    statBonus: 0,
+    cookbookLabel: "Notes",
+    items: [{ ingredientId: herbId, quantity: 2 }],
+  });
+  await stock(db, { ingredientId: herbId, unitPrice: 4, quantity: 5 });
+  await stock(db, { kitId: fantastic.id, unitPrice: 5, quantity: 20 });
+
+  const firstId = await createDraftOrder(db, settings);
+  await updateOrderKit(db, firstId, fantastic.id);
+  await addOrderRecipe(db, firstId, recipeId);
+  await addOrderRecipe(db, firstId, recipeId);
+
+  const secondId = await createDraftOrder(db, settings);
+  await updateOrderKit(db, secondId, fantastic.id);
+  await addOrderRecipe(db, secondId, recipeId);
+  await addOrderRecipe(db, secondId, recipeId);
+
+  const first = await getOrderDetail(db, firstId);
+  const second = await getOrderDetail(db, secondId);
+  expect(first?.plan.materials.find((material) => material.ingredientId === herbId)).toMatchObject({
+    quantity: 4,
+    onHand: 5,
+    shortfall: 0,
+  });
+  expect(second?.plan.materials.find((material) => material.ingredientId === herbId)).toMatchObject(
+    {
+      quantity: 4,
+      onHand: 5,
+      shortfall: 0,
+    },
+  );
+
+  const summary = await summarizeOpenOrders(db);
+  expect(summary.orders.map((order) => order.id)).toEqual([firstId, secondId]);
+  expect(summary.materials.find((material) => material.ingredientId === herbId)).toMatchObject({
+    quantity: 8,
+    onHand: 5,
+    reserved: 0,
+    shortfall: 3,
+  });
 });
 
 function quantities(lots: { id: number; quantity: number }[]): Record<number, number> {

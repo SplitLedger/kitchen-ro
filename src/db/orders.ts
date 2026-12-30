@@ -23,12 +23,14 @@ import {
   type PlanMaterial,
   type PlanRecipe,
 } from "@/domain/orders/plan";
+import { mergeOpenOrderMaterials, type CombinedMaterial } from "@/domain/orders/summary";
 import { isCertainSuccess } from "@/domain/cooking/success";
 import { parseMarginPercent } from "@/domain/pricing/cost";
 import {
   getCatalogRecipe,
   listCatalogRecipes,
   listCookingKits,
+  listIngredients,
   type CatalogKit,
   type CatalogRecipe,
 } from "./catalog";
@@ -112,6 +114,17 @@ export type OrderSummary = {
   saleTotal: number | null;
 };
 
+export type OpenOrderRef = {
+  id: number;
+  customerName: string;
+  status: "draft" | "confirmed";
+};
+
+export type OpenOrdersSummary = {
+  orders: OpenOrderRef[];
+  materials: CombinedMaterial[];
+};
+
 export function parseCustomerName(value: string): string {
   const name = value.trim().replace(/\s+/g, " ");
   if (name.length > maxCustomerName) {
@@ -147,6 +160,49 @@ export async function listOrderSummaries(db: KitchenDatabase): Promise<OrderSumm
       saleTotal: detail.plan.saleTotal,
     };
   });
+}
+
+export async function summarizeOpenOrders(db: KitchenDatabase): Promise<OpenOrdersSummary> {
+  const rows = await db.select().from(orders).orderBy(asc(orders.createdAt), asc(orders.id));
+  const open = rows.filter(
+    (order): order is Order & { status: "draft" | "confirmed" } =>
+      order.status === "draft" || order.status === "confirmed",
+  );
+  if (open.length === 0) {
+    return { orders: [], materials: [] };
+  }
+
+  const context = await loadOrderContext(db);
+  const [allocations, ingredientRows] = await Promise.all([
+    db.select().from(orderAllocations),
+    listIngredients(db),
+  ]);
+  const confirmedIds = new Set(
+    open.filter((order) => order.status === "confirmed").map((order) => order.id),
+  );
+  const materials = open.flatMap((order) => buildOrderDetail(order, context).plan.materials);
+  const reserved = allocations.filter((allocation) => confirmedIds.has(allocation.orderId));
+
+  return {
+    orders: open.map((order) => ({
+      id: order.id,
+      customerName: order.customerName,
+      status: order.status,
+    })),
+    materials: mergeOpenOrderMaterials(
+      materials,
+      reserved.map((allocation) => ({
+        ingredientId: allocation.ingredientId,
+        kitId: allocation.kitId,
+        quantity: allocation.quantity,
+      })),
+      context.prices,
+      {
+        ingredients: new Map(ingredientRows.map((item) => [item.id, item.name])),
+        kits: new Map(context.kits.map((kit) => [kit.id, kit.name])),
+      },
+    ),
+  };
 }
 
 export async function createDraftOrder(db: KitchenDatabase, settings: Settings): Promise<number> {

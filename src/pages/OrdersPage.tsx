@@ -54,14 +54,19 @@ export function OrdersPage() {
             A draft tells you what to gather and what to charge. Confirming freezes that plan.
           </Text>
         </Flex>
-        <Button
-          loading={creating}
-          onClick={() => {
-            void create();
-          }}
-        >
-          New order
-        </Button>
+        <Flex gap="3" wrap="wrap">
+          <Button asChild variant="soft">
+            <Link to="/orders/summary">Combined list</Link>
+          </Button>
+          <Button
+            loading={creating}
+            onClick={() => {
+              void create();
+            }}
+          >
+            New order
+          </Button>
+        </Flex>
       </Flex>
       {orders.length === 0 ? (
         <Text color="gray">No orders yet.</Text>
